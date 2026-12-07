@@ -4,6 +4,11 @@
 
 **Human-like precision. Effortless macroing.**
 
+Important!
+This does NOT come with premade scripts!
+I made this tool so you can start creating your own scripts within minutes!
+
+
 kBot is a lightweight Windows macro recorder and editor built with AutoHotkey.
 Record your mouse and keyboard, then treat the result as a script: every step is
 editable and you can add your own – clicks, waits, key presses, typed text or
@@ -32,7 +37,7 @@ of teleporting, and timing and click positions can be randomized.
   by hand or generate them with other tools.
 - **Script library sidebar** – recently used macros plus every `.kbot`/`.kmr`/`.ahk`
   found under the kBot folder; double-click to load a macro or launch a script.
-- **Dark UI** – grey/red theme with rounded owner-drawn buttons and a custom icon.
+
 
 ## Hotkeys
 
