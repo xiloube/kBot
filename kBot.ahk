@@ -1,6 +1,6 @@
 ; Name: kBot
 ; Description: Records mouse and keyboard input and replays it as a timed macro. Dark UI, editable steps, pixel color picker.
-; Author: k
+; Author: kristiaan / xilou
 ; Version: 3.0
 ; Tags: macro, recorder, mouse, keyboard, automation, pixel
 
