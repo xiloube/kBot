@@ -1,6 +1,6 @@
 ; Name: kBot
 ; Description: Records mouse and keyboard input and replays it as a timed macro. Dark UI, editable steps, pixel color picker.
-; Author: kristiaan / xilou
+; Author: k
 ; Version: 3.0
 ; Tags: macro, recorder, mouse, keyboard, automation, pixel
 
@@ -57,6 +57,8 @@ global g_BoxStarted := false
 global g_BoxSX := 0
 global g_BoxSY := 0
 global g_BoxLastPress := 0
+global g_LoopStart := 0
+global g_LoopTimerText := ""
 global g_Events := []
 global g_Sel := 0
 global g_LoadedSel := 0
@@ -81,7 +83,7 @@ global g_DownJY := 0
 
 ; Event type metadata
 global g_ClickStyles := [{label: "Extremely fast (40-80ms)", range: "40-80"}, {label: "Fast (80-120ms)", range: "80-120"}, {label: "Normal (100-180ms)", range: "100-180"}, {label: "Slow (180-300ms)", range: "180-300"}]
-global g_TypeLabels := {"key": "KEY", "click": "CLICK", "move": "MOVE", "mdown": "MOUSE DOWN", "mup": "MOUSE UP", "wheelup": "WHEEL UP", "wheeldown": "WHEEL DOWN", "keydown": "KEY DOWN", "keyup": "KEY UP", "pixel": "PIXEL WAIT", "delay": "DELAY", "text": "TEXT"}
+global g_TypeLabels := {"find": "FIND", "key": "KEY", "click": "CLICK", "move": "MOVE", "mdown": "MOUSE DOWN", "mup": "MOUSE UP", "wheelup": "WHEEL UP", "wheeldown": "WHEEL DOWN", "keydown": "KEY DOWN", "keyup": "KEY UP", "pixel": "PIXEL WAIT", "delay": "DELAY", "text": "TEXT"}
 
 ; Punctuation keys replay with an explicit virtual key + scancode (US layout)
 ; so they reach games that read raw scancodes.
@@ -111,7 +113,6 @@ OnMessage(0x0138, "OnCtlColorStatic")   ; WM_CTLCOLORSTATIC
 OnMessage(0x0133, "OnCtlColorEdit")     ; WM_CTLCOLOREDIT
 OnMessage(0x0135, "OnCtlColorBtn")      ; WM_CTLCOLORBTN
 OnMessage(0x0134, "OnCtlColorListbox")  ; WM_CTLCOLORLISTBOX
-OnMessage(0x002B, "OnDrawItem")         ; WM_DRAWITEM (owner-drawn buttons)
 
 Gosub, BuildGui
 return
@@ -154,6 +155,8 @@ BuildGui:
     Gui, Main:Add, Text, x%titleX% y66 w420 h18 vTagline, Human-like precision. Effortless macroing.
     Gui, Main:Font, s9 Bold cE53935, Segoe UI
     Gui, Main:Add, Text, x320 y42 w90 h20 vRecLabel,
+    Gui, Main:Font, s9 cD6D6D6, Segoe UI
+    Gui, Main:Add, Button, x800 y36 w105 h30 gShowHelp vHelpBtn, kBot Guide
 
     ; ---- Toolbar ----
     Gui, Main:Font, s9 cD6D6D6, Segoe UI
@@ -196,13 +199,17 @@ BuildGui:
     LV_ModifyCol(4, 365)
     Gui, Main:Font, s9 cD6D6D6, Segoe UI
     Gui, Main:Add, ListBox, x645 y204 w260 h246 vSideList gOnSideSelect
+    Gui, Main:Font, s8 c8C8C8, Segoe UI
+    Gui, Main:Add, Text, x645 y470 w120 h16 vLoopLogLabel, LOOP TIMES
+    Gui, Main:Font, s9 cD6D6D6, Consolas
+    Gui, Main:Add, ListBox, x645 y488 w260 h140 vLoopLog
 
     ; ---- Edit panel ----
     Gui, Main:Font, s8 Bold cE53935, Segoe UI
     Gui, Main:Add, Text, x15 y470 w120 h16 vEditPanelLabel, EDIT STEP
 
     Gui, Main:Font, s9 cD6D6D6, Segoe UI
-    Gui, Main:Add, DropDownList, x15 y490 w78 h200 vEditType, |click|move|mdown|mup|wheelup|wheeldown|keydown|keyup|pixel|delay|text|key
+    Gui, Main:Add, DropDownList, x15 y490 w78 h200 vEditType, |click|move|mdown|mup|wheelup|wheeldown|keydown|keyup|pixel|delay|text|key|find
     Gui, Main:Add, Edit, x101 y490 w58 h24 vEditDelay,
     Gui, Main:Add, Edit, x167 y490 w48 h24 vEditX,
     Gui, Main:Add, Edit, x223 y490 w48 h24 vEditY,
@@ -213,23 +220,27 @@ BuildGui:
     Gui, Main:Add, Checkbox, x635 y491 w84 h20 vAdjustClick gOnAdjustClick, Adjust click
     Gui, Main:Add, DropDownList, x721 y490 w178 h120 vClickStyle, Extremely fast (40-80ms)|Fast (80-120ms)|Normal (100-180ms)|Slow (180-300ms)
     GuiControl, Main:Disable, ClickStyle
-    Gui, Main:Add, Button, x15 y521 w60 h26 gAddClick vAddClickBtn, + Click
-    Gui, Main:Add, Button, x81 y521 w60 h26 gAddWait vAddWaitBtn, + Wait
-    Gui, Main:Add, Button, x147 y521 w60 h26 gAddKey vAddKeyBtn, + Key
-    Gui, Main:Add, Button, x213 y521 w58 h26 gAddStep vAddStepBtn, Add
-    Gui, Main:Add, Button, x277 y521 w58 h26 gApplyStep vApplyStepBtn, Save
-    Gui, Main:Add, Button, x341 y521 w58 h26 gDeleteStep vDeleteStepBtn, Delete
-    Gui, Main:Add, Button, x405 y521 w50 h26 gMoveStepUp vUpStepBtn, Up
-    Gui, Main:Add, Button, x461 y521 w50 h26 gMoveStepDown vDownStepBtn, Down
+    Gui, Main:Add, Button, x15 y521 w56 h26 gAddClick vAddClickBtn, + Click
+    Gui, Main:Add, Button, x75 y521 w56 h26 gAddWait vAddWaitBtn, + Wait
+    Gui, Main:Add, Button, x135 y521 w56 h26 gAddKey vAddKeyBtn, + Key
+    Gui, Main:Add, Button, x195 y521 w56 h26 gAddFind vAddFindBtn, + Find
+    Gui, Main:Add, Button, x255 y521 w54 h26 gAddStep vAddStepBtn, Add
+    Gui, Main:Add, Button, x313 y521 w54 h26 gApplyStep vApplyStepBtn, Save
+    Gui, Main:Add, Button, x371 y521 w54 h26 gDeleteStep vDeleteStepBtn, Delete
+    Gui, Main:Add, Button, x429 y521 w46 h26 gMoveStepUp vUpStepBtn, Up
+    Gui, Main:Add, Button, x479 y521 w46 h26 gMoveStepDown vDownStepBtn, Down
+    Gui, Main:Add, Button, x531 y521 w70 h26 gDuplicateStep vDupBtn, Duplicate
     Gui, Main:Add, Text, x605 y525 w64 h20 vJitterLabel, Random value:
     Gui, Main:Add, Edit, x673 y521 w40 h24 vJitter, 0
     Gui, Main:Add, Text, x721 y525 w56 h20 vTimeJitterLabel, Timing +/-:
     Gui, Main:Add, Edit, x781 y521 w40 h24 vTimeJitter, 0
 
     ; ---- Status bar ----
-    Gui, Main:Font, s9 c8C8C8, Segoe UI
-    statusLine := "Ready to go mate! " . Chr(0xD83D) . Chr(0xDCAA) . "`nPress F2 to capture the current mouse coordinates, F9 to record your mouse movements, F10 to play your script and F11 to stop."
-    Gui, Main:Add, Text, x15 y600 w890 h40 vStatusText, %statusLine%
+    Gui, Main:Font, s9 Bold cD6D6D6, Consolas
+    Gui, Main:Add, Text, x360 y598 w200 h22 vLoopTimer Center, 00:00:00:000
+
+    Gui, Main:Font, s9 cD6D6D6, Segoe UI
+    Gui, Main:Add, Text, x15 y585 w890 h20 vStatusText,
 
     ; Dark title bar (Windows 10 2004+ / Windows 11)
     DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", MainHwnd, "UInt", 20, "Int*", 1, "UInt", 4)
@@ -272,13 +283,11 @@ BuildGui:
     GuiControlGet, h, Main:Hwnd, RecLabel
     g_StaticFg[h] := C_RED
     GuiControlGet, h, Main:Hwnd, StatusText
-    g_StaticFg[h] := C_MUTED
+    g_StaticFg[h] := C_TEXT
     GuiControlGet, g_HwndRecordBtn, Main:Hwnd, RecordBtn
-
-    EnableOwnerDrawButtons(MainHwnd)
-
     Gui, Main:Show, w920 h640, %APP_NAME%
     HideLVHeader()
+    Gosub, MainGuiSize
     SetTimer, WatchSelection, 150
 
     ; Window + tray icon from the project logo
@@ -297,23 +306,24 @@ BuildGui:
     g_DlgHwnd := DlgHwnd
     Gui, Dlg:Color, % C_BG
     Gui, Dlg:Font, s9 cD6D6D6, Segoe UI
-    Gui, Dlg:Add, Text, x12 y10 w300 h18 vDlgInfo,
-    Gui, Dlg:Add, Text, x12 y38 w20 h20 vDlgXLabel, X:
-    Gui, Dlg:Add, Edit, x34 y36 w60 h22 vDlgX,
-    Gui, Dlg:Add, Text, x106 y38 w20 h20 vDlgYLabel, Y:
-    Gui, Dlg:Add, Edit, x128 y36 w60 h22 vDlgY,
-    Gui, Dlg:Add, Text, x12 y68 w26 h20 vDlgX2Label, X2:
-    Gui, Dlg:Add, Edit, x34 y66 w60 h22 vDlgX2,
-    Gui, Dlg:Add, Text, x106 y68 w26 h20 vDlgY2Label, Y2:
-    Gui, Dlg:Add, Edit, x128 y66 w60 h22 vDlgY2,
-    Gui, Dlg:Add, Text, x12 y98 w40 h20 vDlgWaitLabel, Wait:
-    Gui, Dlg:Add, Edit, x52 y96 w60 h22 vDlgWait,
-    Gui, Dlg:Add, Button, x122 y97 w74 h22 gDlgRndToggle vDlgRndBtn, + random
-    Gui, Dlg:Add, Edit, x200 y96 w60 h22 vDlgRndMax,
-    Gui, Dlg:Add, Text, x12 y128 w160 h20 vDlgMsLabel, ms (base + 0..max random)
-    Gui, Dlg:Add, Button, x170 y126 w64 h26 gDlgOK vDlgOKBtn default, OK
-    Gui, Dlg:Add, Button, x242 y126 w64 h26 gDlgCancel vDlgCancelBtn, Cancel
-    EnableOwnerDrawButtons(DlgHwnd)
+    Gui, Dlg:Add, Text, x12 y8 w300 h18 vDlgInfo,
+    Gui, Dlg:Add, Text, x12 y36 w30 h20, Type:
+    Gui, Dlg:Add, DropDownList, x48 y34 w150 h220 vDlgType gDlgTypeChanged, |click|move|mdown|mup|wheelup|wheeldown|keydown|keyup|key|pixel|delay|text|find
+    Gui, Dlg:Add, Text, x12 y64 w20 h20 vDlgXLabel, X:
+    Gui, Dlg:Add, Edit, x34 y62 w60 h22 vDlgX,
+    Gui, Dlg:Add, Text, x106 y64 w20 h20 vDlgYLabel, Y:
+    Gui, Dlg:Add, Edit, x128 y62 w60 h22 vDlgY,
+    Gui, Dlg:Add, Text, x12 y92 w26 h20 vDlgX2Label, X2:
+    Gui, Dlg:Add, Edit, x34 y90 w60 h22 vDlgX2,
+    Gui, Dlg:Add, Text, x106 y92 w26 h20 vDlgY2Label, Y2:
+    Gui, Dlg:Add, Edit, x128 y90 w60 h22 vDlgY2,
+    Gui, Dlg:Add, Text, x12 y120 w40 h20 vDlgWaitLabel, Wait:
+    Gui, Dlg:Add, Edit, x52 y118 w60 h22 vDlgWait,
+    Gui, Dlg:Add, Button, x122 y119 w74 h22 gDlgRndToggle vDlgRndBtn, + random
+    Gui, Dlg:Add, Edit, x200 y118 w60 h22 vDlgRndMax,
+    Gui, Dlg:Add, Text, x12 y148 w160 h20 vDlgMsLabel, ms (base + 0..max random)
+    Gui, Dlg:Add, Button, x170 y152 w64 h26 gDlgOK vDlgOKBtn default, OK
+    Gui, Dlg:Add, Button, x242 y152 w64 h26 gDlgCancel vDlgCancelBtn, Cancel
     DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", DlgHwnd, "UInt", 20, "Int*", 1, "UInt", 4)
 
     ; Hidden keyboard-input dialog
@@ -332,7 +342,6 @@ BuildGui:
     Gui, KeyDlg:Add, DropDownList, x12 y36 w220 h300 vKeyChoice, %keyItems%
     Gui, KeyDlg:Add, Button, x12 y76 w80 h26 gKeyDlgOK vKeyOKBtn default, OK
     Gui, KeyDlg:Add, Button, x100 y76 w80 h26 gKeyDlgCancel vKeyCancelBtn, Cancel
-    EnableOwnerDrawButtons(KeyDlgHwnd)
     DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", KeyDlgHwnd, "UInt", 20, "Int*", 1, "UInt", 4)
 
     ; Hidden box-selection hint dialog
@@ -343,8 +352,88 @@ BuildGui:
     Gui, BoxDlg:Add, Text, x14 y52 w330 h18, Press Esc to cancel while selecting.
     Gui, BoxDlg:Add, Button, x200 y78 w64 h26 gBoxDlgOK vBoxOKBtn default, OK
     Gui, BoxDlg:Add, Button, x272 y78 w64 h26 gBoxDlgCancel vBoxCancelBtn, Cancel
-    EnableOwnerDrawButtons(BoxDlgHwnd)
     DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", BoxDlgHwnd, "UInt", 20, "Int*", 1, "UInt", 4)
+
+    ; Hidden help window
+    helpContent =
+(
+kBot - quick guide
+==============================
+
+WHAT IT DOES
+Records mouse and keyboard input and replays it as a macro you can edit step by step.
+
+HOTKEYS
+F2   capture the current mouse position into X/Y (also inside the step dialog)
+F9   start / stop recording
+F10  play the macro
+F11  stop playback
+
+RECORDING
+1. Press F9.
+2. Do your thing (clicks, keys, movement).
+3. Press F9 again.
+Input over the kBot window itself is ignored on purpose.
+If nothing is captured, run the game and kBot at the same privilege level (both normal or both as administrator).
+
+PLAYING
+F10 plays, F11 stops. Speed and Loops sit next to each other; tick the infinity box to loop forever.
+During playback the step list highlights the step being executed and the editor follows it.
+
+EDITING STEPS
+Click a step to load it below. Change type, delay, X/Y, box, key/colour or text and press Save.
+Add / Delete / Up / Down manage the list. + Click, + Wait, + Key and + Find are quick-add buttons.
+Right-click a step (or double-click it) for the step dialog: coordinates, wait time and an optional random extra time.
+
+STEP TYPES
+click         full click at X/Y (or a random point inside the box)
+move          move the cursor
+mdown / mup   separate mouse press / release (for drags)
+wheelup/down  scroll
+keydown/up    separate key press / release
+key           full key press
+pixel         wait until a pixel matches a colour (inside the box if one is set)
+delay         plain wait
+text          type a literal text
+find          search the box for a colour, then click it
+
+COORDINATES AND THE BOX
+Set X/Y by hand, with F2, or drag a box with Set Box (SPACE for the first corner, SPACE again for the opposite corner).
+Click steps with a box click a random point inside it. + Find and pixel waits search inside the box.
+
+COLOURS
+Pick Pixel shows the cursor position and colour live; click to add a pixel step.
+Colours are 6 hex digits, e.g. E53935.
+
++FIND (COLOUR CLICK) AND COLOUR WAITS
+Set a box with Set Box, put the colour in the key field (or use Pick Pixel),
+then press + Find: playback searches the box for that colour and clicks the first match.
++ Wait with a colour in the key field adds a colour WAIT instead of a plain sleep:
+it waits until the colour appears (inside the box, if one is set) or times out.
+The delay field of a step is the timeout for both.
+
+RANDOMNESS
+Any delay accepts a range: 300-800 waits a random 300-800 ms.
+Random value = +/- px on clicks and +/- ms on delays.
+Timing +/- adds a random offset to every delay.
+
+FILES
+Save / Load store macros as .kbot text files (one step per line).
+The sidebar lists recently used macros and every script/macro under the kBot folder.
+Double-click a macro to load it, or an .ahk script to launch it.
+
+CLICK STYLES
+Adjust click + the duration list control how long the mouse button is held,
+from an extremely fast click (40-80 ms) to a slow deliberate one (180-300 ms).
+)
+    Gui, Help:New, +HwndHelpHwnd -MinimizeBox -MaximizeBox, kBot Guide
+    Gui, Help:Color, % C_BG
+    Gui, Help:Font, s9 cD6D6D6, Consolas
+    Gui, Help:Add, Edit, x12 y12 w616 h460 vHelpText ReadOnly Multi VScroll,
+    GuiControl, Help:, HelpText, %helpContent%
+    Gui, Help:Font, s9 cD6D6D6, Segoe UI
+    Gui, Help:Add, Button, x12 y482 w80 h26 gHelpClose vHelpCloseBtn, Close
+    DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", HelpHwnd, "UInt", 20, "Int*", 1, "UInt", 4)
 
     RefreshSidebar()
 return
@@ -352,8 +441,17 @@ return
 MainGuiSize:
     if (A_EventInfo = 1)
         return
-    w := A_GuiWidth
-    h := A_GuiHeight
+    ; A_GuiWidth/A_GuiHeight only exist during a real GuiSize event, so derive
+    ; the logical client size from GetClientRect (physical) and the DPI scale.
+    VarSetCapacity(rcSz, 16, 0)
+    DllCall("GetClientRect", "Ptr", MainHwnd, "Ptr", &rcSz)
+    scale := A_ScreenDPI / 96
+    if (scale <= 0)
+        scale := 1
+    w := Round(NumGet(rcSz, 8, "Int") / scale)
+    h := Round(NumGet(rcSz, 12, "Int") / scale)
+    if (w < 200 || h < 200)
+        return
     listW := w - 305
     listH := h - 204 - 185
     if (listH < 100)
@@ -366,7 +464,13 @@ MainGuiSize:
     GuiControl, Main:Move, SideLabel, % "x" . sideX
     GuiControl, Main:Move, SideClearBtn, % "x" . (sideX + 133)
     GuiControl, Main:Move, SideRefreshBtn, % "x" . (sideX + 200)
-    GuiControl, Main:Move, SideList, % "x" . sideX . " w260 h" . listH
+    sideListH := listH - 170
+    if (sideListH < 60)
+        sideListH := 60
+    GuiControl, Main:Move, SideList, % "x" . sideX . " w260 h" . sideListH
+    GuiControl, Main:Move, LoopLogLabel, % "x" . sideX . " y" . (204 + sideListH + 6)
+    GuiControl, Main:Move, LoopLog, % "x" . sideX . " y" . (204 + sideListH + 24) . " w260 h140"
+    GuiControl, Main:Move, LoopTimer, % "x" . (w // 2 - 100) . " y" . (h - 32) . " w200"
 
     panelY := h - 170
     GuiControl, Main:Move, EditPanelLabel, % "y" . panelY
@@ -384,11 +488,13 @@ MainGuiSize:
     GuiControl, Main:Move, AddClickBtn, % "y" . (fy + 31)
     GuiControl, Main:Move, AddWaitBtn, % "y" . (fy + 31)
     GuiControl, Main:Move, AddKeyBtn, % "y" . (fy + 31)
+    GuiControl, Main:Move, AddFindBtn, % "y" . (fy + 31)
     GuiControl, Main:Move, AddStepBtn, % "y" . (fy + 31)
     GuiControl, Main:Move, ApplyStepBtn, % "y" . (fy + 31)
     GuiControl, Main:Move, DeleteStepBtn, % "y" . (fy + 31)
     GuiControl, Main:Move, UpStepBtn, % "y" . (fy + 31)
     GuiControl, Main:Move, DownStepBtn, % "y" . (fy + 31)
+    GuiControl, Main:Move, DupBtn, % "y" . (fy + 31)
     GuiControl, Main:Move, JitterLabel, % "y" . (fy + 35)
     GuiControl, Main:Move, Jitter, % "y" . (fy + 31)
     GuiControl, Main:Move, TimeJitterLabel, % "y" . (fy + 35)
@@ -610,6 +716,12 @@ PlayMacro:
     SetStatus("Starting in 1 second... Press F11 to cancel.")
     Sleep, 1000
 
+    GuiControl, Main:, LoopLog, |
+    GuiControl, Main:, LoopTimer, 00:00:00:000
+    g_LoopTimerText := "00:00:00:000"
+    g_LoopStart := A_TickCount
+    SetTimer, LoopTimerTick, 100
+
     loopIndex := 0
     while ((infinite || loopIndex < loops) && !g_Abort) {
         loopIndex++
@@ -617,6 +729,12 @@ PlayMacro:
             if (g_Abort)
                 break
             e := g_Events[A_Index]
+            Gui, Main:Default
+            Gui, Main:ListView, StepList
+            LV_Modify(0, "-Select")
+            LV_Modify(A_Index, "Select Vis")
+            LoadStepToEditor(A_Index)
+            SetStatus("Playing step #" . A_Index . " of " . n . " (" . e.type . ")...")
             d := RandomDelayMs(e.delay) / speed
             if (g_TimeJitter > 0) {
                 lo := -g_TimeJitter
@@ -635,9 +753,15 @@ PlayMacro:
                 break
             PlayEvent(e)
         }
+        dur := A_TickCount - g_LoopStart
+        g_LoopTimerText := FormatMs(dur)
+        GuiControl, Main:, LoopTimer, %g_LoopTimerText%
+        GuiControl, Main:, LoopLog, % "Loop " . loopIndex . ": " . g_LoopTimerText
+        g_LoopStart := A_TickCount
     }
 
     g_Playing := false
+    SetTimer, LoopTimerTick, Off
     GuiControl, Main:, PlayBtn, Play (F10)
     if (g_Abort)
         SetStatus("Playback stopped.")
@@ -648,6 +772,16 @@ return
 StopPlayback:
     if (g_Playing)
         g_Abort := true
+return
+
+LoopTimerTick:
+    if (!g_Playing)
+        return
+    newText := FormatMs(A_TickCount - g_LoopStart)
+    if (newText != g_LoopTimerText) {
+        g_LoopTimerText := newText
+        GuiControl, Main:, LoopTimer, %newText%
+    }
 return
 
 ; ==========================================================
@@ -704,6 +838,7 @@ CapturePixel:
         return
     PixelGetColor, pc, mx, my, RGB
     color := SubStr(pc, 3)
+    GuiControl, Main:, EditKey, %color%
     g_Events.Push({type: "pixel", x: mx, y: my, key: color, delay: 5000, x2: 0, y2: 0, hold: ""})
     g_Sel := g_Events.MaxIndex()
     RefreshList()
@@ -733,9 +868,10 @@ StartBoxPicking() {
     g_BoxPicking := true
     g_BoxStarted := false
     Hotkey, *Space, BoxSpace, On
+    Hotkey, *LButton, BoxSpace, On
     SetTimer, BoxTick, 30
     GuiControl, Main:, SetBoxBtn, Cancel Box
-    SetStatus("Box selection: move to the first corner and press SPACE (Esc cancels).")
+    SetStatus("Box selection: click or press SPACE at the first corner, again at the opposite corner (Esc cancels).")
 }
 
 StopBoxPicking() {
@@ -746,6 +882,7 @@ StopBoxPicking() {
     g_BoxStarted := false
     SetTimer, BoxTick, Off
     Hotkey, *Space, BoxSpace, Off
+    Hotkey, *LButton, BoxSpace, Off
     ToolTip
     GuiControl, Main:, SetBoxBtn, Set Box
 }
@@ -753,7 +890,7 @@ StopBoxPicking() {
 BoxSpace:
     if (!g_BoxPicking)
         return
-    if (A_TickCount - g_BoxLastPress < 300)   ; ignore key repeats
+    if (A_TickCount - g_BoxLastPress < 150)   ; ignore key repeats
         return
     g_BoxLastPress := A_TickCount
     MouseGetPos, bx, by
@@ -792,14 +929,16 @@ BoxTick:
         SetStatus("Box selection cancelled.")
         return
     }
-    if (!g_BoxStarted)
-        return
     MouseGetPos, cx, cy
+    if (!g_BoxStarted) {
+        ToolTip, Click or press SPACE: first corner (Esc cancels), cx + 18, cy + 18
+        return
+    }
     x1 := g_BoxSX < cx ? g_BoxSX : cx
     y1 := g_BoxSY < cy ? g_BoxSY : cy
     x2 := g_BoxSX > cx ? g_BoxSX : cx
     y2 := g_BoxSY > cy ? g_BoxSY : cy
-    ToolTip, % "Box: (" . x1 . ", " . y1 . ") - (" . x2 . ", " . y2 . ")", cx + 18, cy + 18
+    ToolTip, % "Box: (" . x1 . ", " . y1 . ") - (" . x2 . ", " . y2 . ")  -  click/SPACE again to finish", cx + 18, cy + 18
 return
 
 ; (box corners are set with SPACE - see BoxSpace above)
@@ -812,6 +951,16 @@ BoxDlgCancel:
 BoxDlgClose:
 BoxDlgEscape:
     Gui, BoxDlg:Hide
+return
+
+ShowHelp:
+    Gui, Help:Show, w640 h520, kBot Guide
+return
+
+HelpClose:
+HelpGuiClose:
+HelpGuiEscape:
+    Gui, Help:Hide
 return
 
 ; ==========================================================
@@ -884,6 +1033,10 @@ CtxDelete:
     Gosub, DeleteStep
 return
 
+DuplicateStep:
+    Gosub, CtxDuplicate
+return
+
 DlgOK:
     Gui, Dlg:Submit
     n := g_Events.MaxIndex()
@@ -894,6 +1047,8 @@ DlgOK:
         return
     }
     e := g_Events[g_Sel]
+    if (g_TypeLabels.HasKey(DlgType))
+        e.type := DlgType
     e.x := Round(DlgX + 0)
     e.y := Round(DlgY + 0)
     e.x2 := Round(DlgX2 + 0)
@@ -922,6 +1077,11 @@ return
 DlgRndToggle:
     g_DlgRndOn := !g_DlgRndOn
     UpdateRndBtn()
+return
+
+DlgTypeChanged:
+    GuiControlGet, dt, Dlg:, DlgType
+    UpdateDlgFields(dt)
 return
 
 UpdateRndBtn() {
@@ -1029,14 +1189,60 @@ AddWait:
         return
     }
     Gui, Main:Submit, NoHide
+    color := Trim(EditKey)
+    color := RegExReplace(color, "i)^(#|0x)")
+    StringUpper, color, color
+    d := Trim(EditDelay)
+    if (RegExMatch(color, "^[0-9A-F]{6}$")) {
+        ; a color is set: add a color wait instead of a plain sleep
+        if (d = "")
+            d := "5000"
+        if (!RegExMatch(d, "^\d+(-\d+)?$")) {
+            SetStatus("Delay must be a number or a range like 300-800 (ms).")
+            return
+        }
+        step := {type: "pixel", x: Round(EditX + 0), y: Round(EditY + 0), key: color, delay: d, x2: Round(EditX2 + 0), y2: Round(EditY2 + 0), hold: ""}
+    } else {
+        if (d = "")
+            d := "500"
+        if (!RegExMatch(d, "^\d+(-\d+)?$")) {
+            SetStatus("Delay must be a number or a range like 300-800 (ms).")
+            return
+        }
+        step := {type: "delay", x: 0, y: 0, key: "", delay: d, x2: 0, y2: 0, hold: ""}
+    }
+    InsertStep(step)
+return
+
+AddFind:
+    if (g_Recording || g_Playing || g_BoxPicking) {
+        SetStatus("Stop recording, playback or box selection before editing steps.")
+        return
+    }
+    Gui, Main:Submit, NoHide
+    x := Round(EditX + 0)
+    y := Round(EditY + 0)
+    x2 := Round(EditX2 + 0)
+    y2 := Round(EditY2 + 0)
+    if (x2 <= x || y2 <= y) {
+        SetStatus("Set a box first (Set Box) so kBot knows where to look for the color.")
+        return
+    }
+    color := Trim(EditKey)
+    color := RegExReplace(color, "i)^(#|0x)")
+    StringUpper, color, color
+    if (!RegExMatch(color, "^[0-9A-F]{6}$")) {
+        SetStatus("Type the 6-digit hex color in the key field (or use Pick Pixel).")
+        return
+    }
     d := Trim(EditDelay)
     if (d = "")
-        d := "500"
+        d := "3000"
     if (!RegExMatch(d, "^\d+(-\d+)?$")) {
         SetStatus("Delay must be a number or a range like 300-800 (ms).")
         return
     }
-    step := {type: "delay", x: 0, y: 0, key: "", delay: d, x2: 0, y2: 0, hold: ""}
+    step := {type: "find", x: x, y: y, key: color, delay: d, x2: x2, y2: y2, hold: ClickHoldFromUi()}
     InsertStep(step)
 return
 
@@ -1296,6 +1502,8 @@ DetailsText(e) {
         return e.key
     if (e.type = "pixel")
         return "#" . e.key . " @ (" . e.x . ", " . e.y . ")  wait up to " . e.delay . " ms"
+    if (e.type = "find")
+        return "#" . e.key . " in (" . e.x . ", " . e.y . ")-(" . e.x2 . ", " . e.y2 . ")"
     if (e.type = "delay")
         return "pause"
     if (e.type = "text") {
@@ -1308,7 +1516,7 @@ DetailsText(e) {
 }
 
 LoadStepToEditor(idx) {
-    global g_Events, g_Sel, g_LoadedSel, g_ClickStyles
+    global g_Events, g_Sel, g_LoadedSel, g_ClickStyles, g_Playing
     if (idx < 1 || idx > g_Events.MaxIndex())
         return
     g_Sel := idx
@@ -1346,7 +1554,8 @@ LoadStepToEditor(idx) {
         SendMessage, 0xF1, 0, 0, , ahk_id %hChk%
         GuiControl, Main:Disable, ClickStyle
     }
-    SetStatus("Editing step #" . idx . " (" . e.type . ").")
+    if (!g_Playing)
+        SetStatus("Editing step #" . idx . " (" . e.type . ").")
 }
 
 RegisterKeyHooks(enable) {
@@ -1455,6 +1664,11 @@ PlayEvent(e) {
         btn := e.key
         mx := e.x + g_DownJX
         my := e.y + g_DownJY
+        MouseGetPos, curx, cury
+        ddx := mx - curx
+        ddy := my - cury
+        if (Sqrt(ddx * ddx + ddy * ddy) > 3)
+            HumanMove(mx, my, 1.6)   ; drag: slower, humanlike path while held
         MouseClick, %btn%, %mx%, %my%, 1, 0, U
         g_DownJX := 0
         g_DownJY := 0
@@ -1499,6 +1713,8 @@ PlayEvent(e) {
         MouseClick, %btn%, %tx%, %ty%, 1, 0, U
     } else if (e.type = "pixel") {
         WaitForPixel(e)
+    } else if (e.type = "find") {
+        FindAndClick(e)
     } else if (e.type = "key") {
         k := e.key
         Send, %k%
@@ -1515,8 +1731,21 @@ WaitForPixel(e) {
     if (timeout <= 0)
         timeout := 5000
     start := A_TickCount
+    if (e.x2 > e.x && e.y2 > e.y) {
+        ; search the whole box for the color
+        colNum := HexToInt(target)
+        while (!g_Abort) {
+            PixelSearch, fx, fy, % e.x, % e.y, % e.x2, % e.y2, %colNum%, 16, Fast RGB
+            if (!ErrorLevel)
+                return true
+            if (A_TickCount - start >= timeout)
+                return false
+            Sleep, 50
+        }
+        return false
+    }
     while (!g_Abort) {
-        PixelGetColor, pc, e.x, e.y, RGB
+        PixelGetColor, pc, % e.x, % e.y, RGB
         if (SubStr(pc, 3) = target)
             return true
         if (A_TickCount - start >= timeout)
@@ -1524,6 +1753,41 @@ WaitForPixel(e) {
         Sleep, 50
     }
     return false
+}
+
+FindAndClick(e) {
+    global g_Abort
+    target := e.key
+    if (!RegExMatch(target, "^[0-9A-Fa-f]{6}$"))
+        return
+    StringUpper, target, target
+    timeout := RandomDelayMs(e.delay)
+    if (timeout <= 0)
+        timeout := 3000
+    x1 := e.x
+    y1 := e.y
+    x2v := e.x2
+    y2v := e.y2
+    if (x2v <= x1 || y2v <= y1)
+        return
+    start := A_TickCount
+    colNum := HexToInt(target)
+    while (!g_Abort && A_TickCount - start <= timeout) {
+        PixelSearch, fx, fy, %x1%, %y1%, %x2v%, %y2v%, %colNum%, 16, Fast RGB
+        if (!ErrorLevel) {
+            HumanMove(fx, fy)
+            MouseClick, left, %fx%, %fy%, 1, 0, D
+            holdSpec := e.hold
+            if (holdSpec != "") {
+                holdMs := RandomDelayMs(holdSpec)
+                if (holdMs > 0)
+                    Sleep, %holdMs%
+            }
+            MouseClick, left, %fx%, %fy%, 1, 0, U
+            return
+        }
+        Sleep, 100
+    }
 }
 
 SendKey(key, state) {
@@ -1732,7 +1996,7 @@ ParseStep(typRaw, dRaw, xRaw, yRaw, x2Raw, y2Raw, keyRaw, ByRef step) {
         }
     }
     key := Trim(keyRaw)
-    if (typ = "pixel") {
+    if (typ = "pixel" || typ = "find") {
         key := RegExReplace(key, "i)^(#|0x)")
         StringUpper, key, key
         if (!RegExMatch(key, "^[0-9A-F]{6}$")) {
@@ -1756,7 +2020,7 @@ ParseStep(typRaw, dRaw, xRaw, yRaw, x2Raw, y2Raw, keyRaw, ByRef step) {
     return true
 }
 
-HumanMove(tx, ty) {
+HumanMove(tx, ty, slowFactor := 1) {
     MouseGetPos, sx, sy
     dx := tx - sx
     dy := ty - sy
@@ -1767,6 +2031,7 @@ HumanMove(tx, ty) {
     }
     Random, dur, 120, 320
     dur += Round(dist * 0.4)
+    dur := Round(dur * slowFactor)
     Random, bend, -30, 30
     nx := -dy / dist
     ny := dx / dist
@@ -1817,9 +2082,13 @@ OpenStepDialog() {
     GuiControl, Dlg:, DlgRndMax, % extra
     g_DlgRndOn := (extra > 0)
     UpdateRndBtn()
+    GuiControl, Dlg:ChooseString, DlgType, % e.type
+    UpdateDlgFields(e.type)
+    Gui, Dlg:Show, w320 h190, Edit step
+}
 
-    ; A wait step has no coordinates to edit
-    if (e.type = "delay") {
+UpdateDlgFields(typ) {
+    if (typ = "delay") {
         GuiControl, Dlg:Hide, DlgXLabel
         GuiControl, Dlg:Hide, DlgX
         GuiControl, Dlg:Hide, DlgYLabel
@@ -1838,8 +2107,7 @@ OpenStepDialog() {
         GuiControl, Dlg:Show, DlgY2Label
         GuiControl, Dlg:Show, DlgY2
     }
-    ; A click step has no wait options to edit
-    if (e.type = "click") {
+    if (typ = "click") {
         GuiControl, Dlg:Hide, DlgWaitLabel
         GuiControl, Dlg:Hide, DlgWait
         GuiControl, Dlg:Hide, DlgRndBtn
@@ -1852,7 +2120,6 @@ OpenStepDialog() {
         GuiControl, Dlg:Show, DlgRndMax
         GuiControl, Dlg:Show, DlgMsLabel
     }
-    Gui, Dlg:Show, w320 h168, Edit step
 }
 
 InsertStep(step) {
@@ -1887,6 +2154,38 @@ ClickHoldFromUi() {
         }
     }
     return hold
+}
+
+FormatMs(ms) {
+    ms := Round(ms)
+    if (ms < 0)
+        ms := 0
+    h := ms // 3600000
+    ms -= h * 3600000
+    m := ms // 60000
+    ms -= m * 60000
+    s := ms // 1000
+    ms -= s * 1000
+    return PadNum(h, 2) . ":" . PadNum(m, 2) . ":" . PadNum(s, 2) . ":" . PadNum(ms, 3)
+}
+
+PadNum(n, width) {
+    s := n . ""
+    while (StrLen(s) < width)
+        s := "0" . s
+    return s
+}
+
+HexToInt(s) {
+    n := 0
+    Loop, Parse, s
+    {
+        d := InStr("0123456789ABCDEF", A_LoopField) - 1
+        if (d < 0)
+            d := 0
+        n := n * 16 + d
+    }
+    return n
 }
 
 RandomDelayMs(spec) {
@@ -1962,75 +2261,3 @@ OnCtlColorListbox(wParam, lParam, msg, hwnd) {
 ; ==========================================================
 ;  Owner-drawn buttons (flat, rounded, dark theme)
 ; ==========================================================
-EnableOwnerDrawButtons(hGui) {
-    hChild := 0
-    Loop {
-        hChild := DllCall("FindWindowEx", "Ptr", hGui, "Ptr", hChild, "Str", "Button", "Ptr", 0, "Ptr")
-        if (!hChild)
-            break
-        style := DllCall("GetWindowLong", "Ptr", hChild, "Int", -16, "UInt")
-        typ := style & 0xF
-        if (typ != 0 && typ != 1)   ; only push buttons, not checkboxes/radios
-            continue
-        style := (style & 0xFFFFFFF0) | 0xB   ; BS_OWNERDRAW
-        DllCall("SetWindowLong", "Ptr", hChild, "Int", -16, "UInt", style)
-        DllCall("SetWindowPos", "Ptr", hChild, "Ptr", 0, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x37)
-    }
-}
-
-OnDrawItem(wParam, lParam, msg, hwnd) {
-    global g_BrushBg, g_BrushPanel, g_BrushPanelDark, g_BrushRed, g_BrushRedDark, C_TEXT, g_HwndRecordBtn
-    if (NumGet(lParam + 0, "UInt") != 4)   ; ODT_BUTTON
-        return
-    itemState := NumGet(lParam + 16, "UInt")
-    hwndItem := NumGet(lParam + 24, "Ptr")
-    hDC := NumGet(lParam + 32, "Ptr")
-    left := NumGet(lParam + 40, "Int")
-    top := NumGet(lParam + 44, "Int")
-    right := NumGet(lParam + 48, "Int")
-    bottom := NumGet(lParam + 52, "Int")
-
-    VarSetCapacity(rc, 16, 0)
-    NumPut(left, rc, 0, "Int")
-    NumPut(top, rc, 4, "Int")
-    NumPut(right, rc, 8, "Int")
-    NumPut(bottom, rc, 12, "Int")
-    DllCall("FillRect", "Ptr", hDC, "Ptr", &rc, "Ptr", g_BrushBg)
-
-    isRec := (g_HwndRecordBtn && hwndItem = g_HwndRecordBtn)
-    if (itemState & 0x1) {          ; ODS_SELECTED (pressed)
-        brush := isRec ? g_BrushRedDark : g_BrushPanelDark
-    } else {
-        brush := isRec ? g_BrushRed : g_BrushPanel
-    }
-
-    pen := DllCall("GetStockObject", "Int", 8, "Ptr")   ; NULL_PEN
-    oldPen := DllCall("SelectObject", "Ptr", hDC, "Ptr", pen, "Ptr")
-    oldBrush := DllCall("SelectObject", "Ptr", hDC, "Ptr", brush, "Ptr")
-    DllCall("RoundRect", "Ptr", hDC, "Int", left, "Int", top, "Int", right, "Int", bottom, "Int", 10, "Int", 10)
-    DllCall("SelectObject", "Ptr", hDC, "Ptr", oldBrush, "Ptr")
-    DllCall("SelectObject", "Ptr", hDC, "Ptr", oldPen, "Ptr")
-
-    len := DllCall("GetWindowTextLengthW", "Ptr", hwndItem, "Int")
-    if (len > 0) {
-        VarSetCapacity(buf, (len + 2) * 2, 0)
-        DllCall("GetWindowTextW", "Ptr", hwndItem, "Ptr", &buf, "Int", len + 1)
-        txt := StrGet(&buf, "UTF-16")
-        SendMessage, 0x31, 0, 0, , ahk_id %hwndItem%   ; WM_GETFONT
-        hFont := ErrorLevel
-        oldFont := 0
-        if (hFont)
-            oldFont := DllCall("SelectObject", "Ptr", hDC, "Ptr", hFont, "Ptr")
-        if (itemState & 0x4)        ; ODS_DISABLED
-            DllCall("SetTextColor", "Ptr", hDC, "UInt", Bgr(0x707070))
-        else if (isRec)
-            DllCall("SetTextColor", "Ptr", hDC, "UInt", Bgr(0xFFFFFF))
-        else
-            DllCall("SetTextColor", "Ptr", hDC, "UInt", Bgr(C_TEXT))
-        DllCall("SetBkMode", "Ptr", hDC, "Int", 1)   ; TRANSPARENT
-        DllCall("DrawTextW", "Ptr", hDC, "WStr", txt, "Int", -1, "Ptr", &rc, "UInt", 0x25)   ; CENTER|VCENTER|SINGLELINE
-        if (oldFont)
-            DllCall("SelectObject", "Ptr", hDC, "Ptr", oldFont, "Ptr")
-    }
-    return 1
-}
